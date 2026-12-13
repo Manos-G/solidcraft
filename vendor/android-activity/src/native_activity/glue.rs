@@ -1003,10 +1003,19 @@ extern "C" fn ANativeActivity_onCreate(
         let activity_ptr: libc::intptr_t = activity as _;
 
         // Note: we drop the thread handle which will detach the thread
-        std::thread::spawn(move || {
-            let activity: *mut ndk_sys::ANativeActivity = activity_ptr as *mut _;
-            rust_glue_entry(rust_glue, activity, main_looper);
-        });
+        //
+        // SolidCraft: the app's window thread runs design changes in the modelling kernel, which
+        // needs a native main thread's 8 MiB of stack (the desktop build asks Windows for it too),
+        // not the 2 MiB Rust gives a spawned thread: a fillet or an opened sample overflowed it and
+        // the process died with no message. 32 MiB leaves room for the UI's own frames above it.
+        std::thread::Builder::new()
+            .name("android_main".into())
+            .stack_size(32 << 20)
+            .spawn(move || {
+                let activity: *mut ndk_sys::ANativeActivity = activity_ptr as *mut _;
+                rust_glue_entry(rust_glue, activity, main_looper);
+            })
+            .expect("could not start the android_main thread");
 
         // Wait for thread to start.
         let mut guard = jvm_glue.mutex.lock().unwrap();

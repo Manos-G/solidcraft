@@ -631,6 +631,12 @@ impl Shell {
 #[cfg(target_os = "android")]
 #[unsafe(no_mangle)]
 fn android_main(app: AndroidApp) {
+    // Threads started without an explicit stack size (thread pools, the UI's helpers) get the
+    // 8 MiB the desktop's tests and CI give them, not std's 2 MiB. Read once, at the first spawn.
+    if std::env::var_os("RUST_MIN_STACK").is_none() {
+        // SAFETY: the first thing android_main does, before this process starts any thread of its own.
+        unsafe { std::env::set_var("RUST_MIN_STACK", "8388608") };
+    }
     let cad_config = input_config(&app);
     android_logger::init_once(android_logger::Config::default().with_max_level(log::LevelFilter::Debug).with_tag("SolidCraft"));
     log::info!("{ANDROID_SHELL_MARKER}");

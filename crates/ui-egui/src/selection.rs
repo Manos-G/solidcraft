@@ -13,6 +13,22 @@ pub(crate) use solidcraft_engine::pick_pieces::polyline_mid;
 pub(crate) use solidcraft_engine::selection_context::same_item;
 pub(crate) use solidcraft_viewport_egui::nearest_glyph;
 
+/// Promote a face's body atomically, reconciling the first tap and preserving other bodies.
+/// Promotion always selects the body, even if it was selected before the double tap.
+pub fn promote_body(current: &[Sel], body: &str) -> Vec<Sel> {
+    let mut out: Vec<_> = current
+        .iter()
+        .filter(|item| match item {
+            Sel::Body { name } => name != body,
+            Sel::Face { body: name, .. } | Sel::Edge { body: name, .. } | Sel::Vertex { body: name, .. } => name != body,
+            _ => true,
+        })
+        .cloned()
+        .collect();
+    out.push(Sel::Body { name: body.into() });
+    out
+}
+
 /// A set of picks by [`same_item`] identity: model edges and faces by body and index in a hash
 /// set, anything else in a list.
 #[derive(Default)]

@@ -1715,9 +1715,9 @@ fn click_feature(app: &mut SolveApp, order: &[u64], id: u64, modifiers: egui::Mo
     if pick_feature_into_dialog(app, id, modifiers) {
         return;
     }
-    if modifiers.shift {
+    if modifiers.shift || crate::tablet_input::action(crate::tablet_input::RANGE) {
         select_range(app, order, id, modifiers.command || modifiers.ctrl);
-    } else if modifiers.command || modifiers.ctrl {
+    } else if modifiers.command || modifiers.ctrl || crate::tablet_input::action(crate::tablet_input::ADD) {
         toggle_feature(app, id);
     } else if !modifiers.any() && crate::browser::pick_sketch_into_dialog(app, id) {
         // The open form took every profile of the sketch (#6106, #7381).

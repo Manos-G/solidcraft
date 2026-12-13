@@ -1222,7 +1222,7 @@ pub fn track_hold(
         let slop = if by == By::Mouse { ctx.options(|o| o.input_options.max_click_dist) } else { TOUCH_HOLD_SLOP };
         if !down || navigating || !free(app, by) || hover.is_some_and(|p| p.distance(p0) > slop) {
             app.viewport.select_other.hold = None;
-        } else if now - t0 >= HOLD_SECS {
+        } else if now - t0 >= if crate::tablet_input::pen() { crate::tablet_input::policy().hold_seconds } else { HOLD_SECS } {
             app.viewport.select_other.hold = None;
             if by == By::Mouse && tool_picks(app) {
                 // With nothing to choose between, the press stays the tool's click.

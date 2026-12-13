@@ -1,3 +1,61 @@
+## Download the Android tablet test APK
+
+[Download SolidCraft PenTouch Test APK — sketch corners and tablet controls (arm64, Android 9+)](https://github.com/thesuperced/solidcraftAndroid/raw/refs/heads/feat/android-pen-touch-keypad/artifacts/android/solidcraft-sketch-corners-arm64.apk)
+
+[Windows tablet updater](tools/android/update-tablet.ps1) · [New controls and tablet test steps](docs/android-sketch-corners-testing.md)
+
+Installs beside your original SolidCraft. [Build report, checksum and tablet testing details](artifacts/android/README.md).
+
+> **This is an Android fork.** Upstream is
+> [tangency-labs/solidcraft](https://github.com/tangency-labs/solidcraft); this fork adds a native
+> Android build for tablets (arm64, no browser/WebView) and the touch and pen input a tablet needs.
+> The `android-latest` branch tracks upstream `main`.
+>
+> Added here:
+> - `apps/solidcraft-android` — a `cargo-apk2` cdylib host: `NativeActivity` subclass for SAF and the
+>   on-screen keyboard, wgpu render state wired into the viewport, wgpu/Vulkan on the device.
+> - **Touch navigation** — one finger orbits, two fingers pan, a pinch zooms around the fingers.
+> - **Pen** — a stylus hovering above the glass moves the pointer (preview before touching), and a
+>   palm resting on the screen is ignored while the pen is down.
+> - **Files** — open and save `.solidcraft` designs through the Android document picker.
+> - Optional loopback control server (`ui.inspect`, `engine.execute`, `ui.screenshot`, …) for
+>   scripted testing on the device.
+>
+> Build (macOS or Linux with the NDK, JDK 21 and `cargo-apk2`):
+> `cd apps/solidcraft-android && cargo apk2 build --release --target aarch64-linux-android`
+>
+> **Signing keys are not in this repository** — create your own `keys/*.jks` and add
+> `[package.metadata.android.signing.release]` to the app's `Cargo.toml`.
+
+### Keeping up with upstream
+
+Upstream ships often. This fork merges upstream into the Android branch instead of rebasing, so the
+public branch only ever moves forward:
+
+```sh
+tools/android/sync-upstream.sh check     # what is new upstream (read-only)
+tools/android/sync-upstream.sh update    # fetch + merge upstream main
+tools/android/sync-upstream.sh build     # release APK
+tools/android/sync-upstream.sh all       # update and build
+```
+
+`Cargo.lock` conflicts resolve themselves (upstream's copy wins, cargo regenerates it). A conflict in
+`crates/ui-egui/src/navigation.rs` or `viewport.rs` means upstream touched the same code as the touch
+navigation: keep this fork's touch blocks, take upstream's surrounding changes.
+
+The SAF, IME and system-font bridges come from
+[MostafaXS1/artcraft-android](https://github.com/MostafaXS1/artcraft-android) (MIT), which keeps fixing
+them. They are pinned in `apps/solidcraft-android/.artcraft-templates-commit`:
+
+```sh
+tools/android/sync-artcraft-templates.sh check   # diff against the pinned commit
+tools/android/sync-artcraft-templates.sh apply   # take the new templates (regenerates the activity)
+```
+
+`apply` rewrites `SafActivity.java` with this app's package, class and log tag, then the APK needs a
+rebuild.
+
+
 <p align="center">
   <img src="assets/icons/app/linux/exports/hicolor/256x256/apps/io.tangencylabs.solidcraft.png" width="96" height="96" alt="SolidCraft" />
 </p>

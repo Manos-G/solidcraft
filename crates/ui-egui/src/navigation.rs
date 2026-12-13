@@ -8362,3 +8362,57 @@ mod view_key_tests {
         }
     }
 }
+
+// ---- Android tablet shell (apps/solidcraft-android): the shell reads fingers and the pen itself
+// and drives the view through these, the same camera command path the mouse uses.
+
+/// Screen areas the tablet shell's finger gestures leave alone: panels and windows over the
+/// view, and the axis indicator.
+pub fn tablet_exclusions(app: &SolveApp) -> Vec<Rect> {
+    let mut rects = crate::shell::covered_rects(app);
+    if let Some(rect) = app.viewport.rect {
+        rects.push(axis_rect(app, rect));
+    }
+    rects
+}
+
+/// Apply source-separated tablet gestures through the shared camera command path.
+pub fn tablet_motion(app: &mut SolveApp, mut delta: [f32; 2], pan: bool, zoom: f32, anchor: Option<[f32; 2]>) {
+    let Some(rect) = app.viewport.rect else { return };
+    if delta.iter().any(|n| !n.is_finite()) || !zoom.is_finite() {
+        return;
+    }
+    let sketch = app.session.active_sketch.is_some();
+    if pan || sketch {
+        delta[0] *= crate::prefs::pan_sign_x(app);
+    }
+    let mut motion = json!({"motion": if pan || sketch { "pan" } else { "orbit" }, "delta": delta});
+    if !pan && !sketch {
+        let pivot = match app.preferences.orbit_around {
+            OrbitAround::ViewCentre => None,
+            OrbitAround::Origin => Some(Vec3::ZERO),
+            _ => anchor.map(|[x, y]| pivot_under(app, &projection(app, rect), egui::pos2(x, y))),
+        };
+        if let Some(pivot) = pivot {
+            motion["pivot"] = json!(pivot);
+        }
+    }
+    camera_motion(app, rect, motion);
+    if (zoom - 1.0).abs() > 0.0001 {
+        let pivot = anchor.map(|[x, y]| pivot_under(app, &projection(app, rect), egui::pos2(x, y)));
+        let mut params = json!({"motion":"zoom", "factor": f64::from(zoom).powf(crate::prefs::zoom_sign(app)).clamp(0.5, 2.0)});
+        if let Some(pivot) = pivot {
+            params["anchor"] = json!(pivot);
+        }
+        camera_motion(app, rect, params);
+    }
+}
+
+/// A tablet double-tap does what the configured middle double-click does.
+pub fn tablet_middle_double_click(app: &mut SolveApp) {
+    match crate::prefs::MiddleDoubleClick::of(app) {
+        crate::prefs::MiddleDoubleClick::Home => app.animate_view("home"),
+        crate::prefs::MiddleDoubleClick::Fit => app.animate_fit_all(),
+        crate::prefs::MiddleDoubleClick::Off => {}
+    }
+}

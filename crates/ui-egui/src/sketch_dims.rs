@@ -781,8 +781,9 @@ pub fn sync(t: &mut Tool) {
             }
         }
         t.dims_stage = t.pts.len();
-        // Before the first click, the box waits for a digit: letters stay tool shortcuts.
-        t.dims_focus = !t.dims.is_empty() && !(construction && t.pts.is_empty());
+        // Before the first click, the box waits for a digit: letters stay tool shortcuts. A finger
+        // picks the next point; it does not want the keyboard over the drawing area.
+        t.dims_focus = !t.dims.is_empty() && !(construction && t.pts.is_empty()) && !crate::touch::touch_ui();
     }
 }
 
@@ -1306,6 +1307,19 @@ fn boxes(app: &SolveApp, ui: &mut egui::Ui, proj: &Proj, t: &mut Tool) -> Option
         let next = if tab == Some(true) { (source + t.dims.len() - 1) % t.dims.len() } else { (source + 1) % t.dims.len() };
         let id = egui::Id::unique(("sc_dim", next));
         if let Some(dimension) = t.dims.get(next) {
+            let mut state = egui::TextEdit::load_state(ui.ctx(), id).unwrap_or_default();
+            state.cursor.set_char_range(Some(egui::text::CCursorRange::two(
+                egui::text::CCursor::new(0),
+                egui::text::CCursor::new(dimension.value.chars().count()),
+            )));
+            state.store(ui.ctx(), id);
+        }
+        ui.ctx().memory_mut(|memory| memory.request_focus(id));
+    } else if source.is_none() && tab.is_some() && crate::tablet_input::policy().enabled && t.cmd == "sketch.line" {
+        // Experimental tablet TAB: enter Length from the canvas, then use the shared
+        // dimension traversal above to alternate Length and Angle.
+        let id = egui::Id::new(("sc_dim", 0_usize));
+        if let Some(dimension) = t.dims.first() {
             let mut state = egui::TextEdit::load_state(ui.ctx(), id).unwrap_or_default();
             state.cursor.set_char_range(Some(egui::text::CCursorRange::two(
                 egui::text::CCursor::new(0),

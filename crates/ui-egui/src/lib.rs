@@ -206,6 +206,8 @@ mod look_at_tests;
 mod manage_dialogs_tests;
 mod material_card_review;
 mod material_editor;
+pub mod tablet_input;
+pub mod touch;
 
 #[cfg(test)]
 mod measurement_ui_tests;
@@ -324,7 +326,7 @@ mod module_host;
 mod modules;
 pub mod mouse_gesture;
 use solidcraft_ui_kit::nav_bar;
-pub(crate) mod navigation;
+pub mod navigation;
 pub use solidcraft_ui_kit::navigation_bar;
 #[cfg(test)]
 mod navigation_bar_tests;

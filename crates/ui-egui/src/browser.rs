@@ -1454,7 +1454,7 @@ fn click_select(app: &mut SolveApp, how: Option<&How>, sel: Option<Sel>) {
         return;
     }
     let Some(sel) = sel else { return };
-    if matches!(how, Some(How::Toggle)) {
+    if matches!(how, Some(How::Toggle)) || crate::tablet_input::action(crate::tablet_input::ADD) {
         if app.session.selection.contains(&sel) {
             let rest: Vec<Sel> = app.session.selection.iter().filter(|x| **x != sel).cloned().collect();
             let _ = app.run("select.set", json!({ "items": rest }));

@@ -377,7 +377,7 @@ fn bodies_of(app: &SolveApp, d: &Dialog) -> Vec<String> {
 
 /// Whether Create Copy is ticked. A move opened on a pasted component never copies it.
 fn copies(d: &Dialog) -> bool {
-    !pasted(d) && d.extra.get("copy").and_then(Value::as_bool).unwrap_or(false)
+    !pasted(d) && (d.extra.get("copy").and_then(Value::as_bool).unwrap_or(false) || crate::tablet_input::action(crate::tablet_input::COPY))
 }
 
 /// Whether Move/Copy was opened to place a component just pasted: Create Copy is not offered.
@@ -1320,7 +1320,7 @@ pub fn params(app: &SolveApp, d: &Dialog) -> Result<Value, String> {
         }
         (Step::Needs(_), Some(c)) => with_transform(targets_json(app, d), &c),
     };
-    if d.extra.get("copy").and_then(Value::as_bool).unwrap_or(false) {
+    if d.extra.get("copy").and_then(Value::as_bool).unwrap_or(false) || crate::tablet_input::action(crate::tablet_input::COPY) {
         p["copy"] = json!(true);
     } else {
         let keep = keeps_axes(app, d);

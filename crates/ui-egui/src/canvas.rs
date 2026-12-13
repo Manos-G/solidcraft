@@ -2278,7 +2278,7 @@ fn value_box_full(
                 }
                 let r = crate::ui_kit::canvas_value_field(ui, id, value, keep_tab, hint);
                 crate::params_dialog::complete(ui, &r, value);
-                if select_all {
+                if select_all && !crate::touch::touch_ui() {
                     // At every step of a drag (#25765).
                     crate::ui_kit::hold_focus(&r);
                     let n = value.chars().count();

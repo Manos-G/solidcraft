@@ -1822,9 +1822,12 @@ pub(crate) fn connect_on(
         }
     }
     let cli = bridge_cli();
-    if chat.tools_port.is_none() {
+    // Tools that need no CLI: the server runs in the window's own process (Android, which cannot
+    // start another program at all).
+    let local_tools = chat.tools_tx.is_some();
+    if chat.tools_port.is_none() && !local_tools {
         chat.notice(tr!("ui.agent_chat_no_control"), true);
-    } else if cli.is_none() {
+    } else if cli.is_none() && !local_tools {
         chat.notice(tr!("ui.agent_chat_no_cli"), true);
     }
     // Found, but it failed when asked its version (#9034): say why and how to reinstall it before
@@ -3572,10 +3575,17 @@ pub fn attach_rgba(app: &mut SolveApp, width: usize, height: usize, rgba: &[u8])
 }
 
 /// Attach the picture on the clipboard, if it holds one.
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))]
 pub fn paste_picture(app: &mut SolveApp) -> std::result::Result<String, String> {
     let image = arboard::Clipboard::new().and_then(|mut c| c.get_image()).map_err(|_| tr!("ui.agent_chat_no_picture").to_string())?;
     attach_rgba(app, image.width, image.height, &image.bytes)
+}
+
+/// Android: `arboard` has no clipboard backend here (it does not compile for the target), so the
+/// menu's "Paste a picture" has nothing to read. Pictures still attach from the + menu's picker.
+#[cfg(target_os = "android")]
+pub fn paste_picture(_app: &mut SolveApp) -> std::result::Result<String, String> {
+    Err(tr("ui.agent_chat_no_picture").to_string())
 }
 
 /// Files dropped on the chat attach to the next message; called before the app handles drops, so

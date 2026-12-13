@@ -65,6 +65,9 @@ solidcraft-ui-text = { workspace = true }
 solidcraft-ui-text-macros = { workspace = true }
 # The token contract every component draws with; the theme system here resolves and sets it.
 solidcraft-theme = { workspace = true }
+# The agent chat's tools: `solidcraft-cli mcp` as a child process on desktop, the same server
+# run in this process where there are no child processes to start (Android).
+solidcraft-mcp = { workspace = true }
 egui = { workspace = true }
 egui-wgpu = { workspace = true }
 solidcraft-gpu = { workspace = true }
@@ -127,14 +130,18 @@ proc-macro2 = { workspace = true }
 quote = { workspace = true }
 
 # Pictures pasted into the agent chat; already in the tree, with the same features, through
-# egui-winit's clipboard.
+# egui-winit's clipboard. arboard has no Android backend (its `platform` module has no android
+# arm, so the crate does not even compile there): the fork gates it out and the clipboard read
+# returns nothing on Android.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 # Our own window painter's frame hook, which the blur draws through (tests paint as it does).
 solidcraft-window-gpu = { workspace = true }
-arboard = { version = "3.6", default-features = false, features = ["image-data"] }
 fontdb = { workspace = true }
 # Waits for wgpu error scopes when a plugin background effect is built.
 pollster = { workspace = true }
+
+[target.'cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))'.dependencies]
+arboard = { version = "3.6", default-features = false, features = ["image-data"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 eframe = { workspace = true, features = ["default_fonts", "wgpu", "wayland", "x11"] }

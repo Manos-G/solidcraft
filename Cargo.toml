@@ -465,6 +465,9 @@ epaint_default_fonts = { path = "vendor/egui/crates/epaint_default_fonts" }
 # Deliver trackpad pinch and rotation gestures on Wayland (zwp_pointer_gestures_v1), which
 # winit 0.30 never binds and eframe 0.37 still requires winit 0.30.
 winit = { path = "vendor/winit" }
+# Android: blocking SAF picks park `android_main`, so lifecycle callbacks must not wait for it
+# (adds `set_nonblocking_callbacks`, used by apps/solidcraft-android/src/saf_bridge.rs).
+android-activity = { path = "vendor/android-activity" }
 
 # Mutation testing (cargo-mutants, docs/mutation-testing.md): the ci profile with incremental
 # builds, since every mutant rebuilds the crates above the one it changes.

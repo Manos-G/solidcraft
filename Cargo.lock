@@ -6432,6 +6432,7 @@ dependencies = [
  "solidcraft-engine-app",
  "solidcraft-look",
  "solidcraft-ui-egui",
+ "solidcraft-viewport-gpu",
  "ureq",
  "winit",
 ]

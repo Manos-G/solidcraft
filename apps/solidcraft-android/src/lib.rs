@@ -282,10 +282,92 @@ struct Shell {
     keyboard_owner: Option<egui::Id>,
     /// A pen tip is on the glass (between its press and its release).
     pen_down: bool,
+    /// The 3D view's pipelines, compiled on a worker thread so the window draws meanwhile.
+    gpu_job: Option<solidcraft_ui_egui::starting::Worker<solidcraft_ui_egui::WgpuBuilt>>,
+    render_state: Option<eframe::egui_wgpu::RenderState>,
+    /// A panic in the app: shown on screen instead of a black window.
+    failed: Option<String>,
+}
+
+/// The message of the last panic, kept by the hook for the error screen.
+static LAST_PANIC: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+fn install_panic_hook() {
+    let previous = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let message = format!("{info}");
+        log::error!("panic: {message}");
+        if let Ok(mut last) = LAST_PANIC.lock() {
+            *last = Some(message);
+        }
+        previous(info);
+    }));
+}
+
+/// Run `f`; a panic in it turns the window into the error screen from then on.
+fn guarded(failed: &mut Option<String>, f: impl FnOnce()) {
+    if failed.is_some() {
+        return;
+    }
+    if std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).is_err() {
+        let message = LAST_PANIC.lock().ok().and_then(|m| m.clone()).unwrap_or_else(|| "unknown panic".into());
+        *failed = Some(message);
+    }
+}
+
+fn error_screen(ui: &mut egui::Ui, message: &str) {
+    egui::CentralPanel::default().show_inside(ui, |ui| {
+        ui.heading("SolidCraft stopped because of an error");
+        ui.label("Please send this text (or a screenshot of it) to whoever built this APK.");
+        ui.separator();
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            let mut text = message.to_owned();
+            ui.add(egui::TextEdit::multiline(&mut text).code_editor().desired_width(f32::INFINITY));
+        });
+    });
 }
 
 impl eframe::App for Shell {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        let mut failed = self.failed.take();
+        guarded(&mut failed, || self.logic_inner(ctx));
+        self.failed = failed;
+    }
+
+    fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
+        let mut failed = self.failed.take();
+        guarded(&mut failed, || self.raw_input_inner(ctx, raw));
+        self.failed = failed;
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let mut failed = self.failed.take();
+        guarded(&mut failed, || self.ui_inner(ui));
+        if let Some(message) = &failed {
+            error_screen(ui, message);
+        }
+        self.failed = failed;
+    }
+
+    fn save(&mut self, storage: &mut dyn eframe::Storage) {
+        if let Ok(settings) = serde_json::to_string(&self.dock) {
+            storage.set_string("android-cad-panel", settings);
+        }
+        if let Ok(settings) = serde_json::to_string(&self.keypad) {
+            storage.set_string("android-cad-keypad", settings);
+        }
+        storage.set_string(solidcraft_ui_egui::prefs::STORAGE_KEY, self.solve.prefs());
+    }
+
+    fn on_exit(&mut self) {
+        solidcraft_ui_egui::agent_chat::shutdown(&mut self.solve);
+        solidcraft_ui_egui::recovery_ui::close(&mut self.solve);
+        solidcraft_engine::crash::end_session();
+    }
+}
+
+impl Shell {
+    fn logic_inner(&mut self, ctx: &egui::Context) {
         if let Some(contact) = cad::last_contact() {
             self.input_trace = format!(
                 "{:?} {}:{} {:?} pressure={:.2} buttons={} time={} {}",
@@ -317,6 +399,7 @@ impl eframe::App for Shell {
             solidcraft_ui_egui::navigation::tablet_middle_double_click(&mut self.solve);
         }
         self.input_trace.push_str(&format!(" contacts={}", self.gestures.contact_count()));
+        self.poll_gpu();
         self.solve.logic(ctx);
         saf_poll(&self.bridge, &self.state);
         // The soft keyboard follows egui's focus: any focused TextEdit wants it.
@@ -339,7 +422,7 @@ impl eframe::App for Shell {
         }
     }
 
-    fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
+    fn raw_input_inner(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
         let context =
             self.solve.tool.as_ref().map(|tool| tool.cmd.to_owned()).unwrap_or_else(|| {
                 self.solve.dialog.as_ref().map(|dialog| format!("{:?}", std::mem::discriminant(&dialog.kind))).unwrap_or_default()
@@ -493,7 +576,7 @@ impl eframe::App for Shell {
         self.solve.raw_input_hook_with_taps(ctx, raw, taps);
     }
 
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    fn ui_inner(&mut self, ui: &mut egui::Ui) {
         system_fonts::install_system_fonts(ui.ctx());
         self.keypad.show(ui);
         self.solve.ui(ui);
@@ -527,20 +610,21 @@ impl eframe::App for Shell {
         );
     }
 
-    fn save(&mut self, storage: &mut dyn eframe::Storage) {
-        if let Ok(settings) = serde_json::to_string(&self.dock) {
-            storage.set_string("android-cad-panel", settings);
+    /// Put the 3D view's pipelines in use once the worker has compiled them.
+    fn poll_gpu(&mut self) {
+        use solidcraft_ui_egui::starting::Poll;
+        let Some(job) = &self.gpu_job else { return };
+        match job.poll() {
+            Poll::Running => return,
+            Poll::Done(built) => {
+                if let Some(rs) = &self.render_state {
+                    self.solve.adopt_wgpu(rs, built);
+                    log::info!("3D view ready: MSAA {}x", self.solve.viewport.gpu.map_or(1, |g| g.samples));
+                }
+            }
+            Poll::Failed => self.solve.gpu_unavailable(),
         }
-        if let Ok(settings) = serde_json::to_string(&self.keypad) {
-            storage.set_string("android-cad-keypad", settings);
-        }
-        storage.set_string(solidcraft_ui_egui::prefs::STORAGE_KEY, self.solve.prefs());
-    }
-
-    fn on_exit(&mut self) {
-        solidcraft_ui_egui::agent_chat::shutdown(&mut self.solve);
-        solidcraft_ui_egui::recovery_ui::close(&mut self.solve);
-        solidcraft_engine::crash::end_session();
+        self.gpu_job = None;
     }
 }
 
@@ -550,6 +634,7 @@ fn android_main(app: AndroidApp) {
     let cad_config = input_config(&app);
     android_logger::init_once(android_logger::Config::default().with_max_level(log::LevelFilter::Debug).with_tag("SolidCraft"));
     log::info!("{ANDROID_SHELL_MARKER}");
+    install_panic_hook();
     // The start-up the web app does (apps/solidcraft-web): the command families in crates of their
     // own, the kernel's fix set, then the UI's tables, before the first command lookup.
     solidcraft_engine_app::install();
@@ -573,10 +658,14 @@ fn android_main(app: AndroidApp) {
     let shell_state = Arc::clone(&state);
     let shell_files = files.clone();
     solidcraft_engine::crash::phase("window");
-    let options = eframe::NativeOptions {
-        depth_buffer: DEPTH_BITS,
-        stencil_buffer: STENCIL_BITS,
-        multisampling: MSAA,
+    let mut options = eframe::NativeOptions {
+        // As the desktop app: egui's own pass has no depth buffer and one sample. The 3D scene is
+        // drawn offscreen with its own depth buffer (`set_wgpu_split`), and its pipelines are built
+        // for a window pass without depth: asking eframe for one here made the first frame fail
+        // wgpu's validation (a black window).
+        depth_buffer: 0,
+        stencil_buffer: 0,
+        multisampling: 1,
         android_app: Some(app),
         // eframe finds no storage folder on Android (it gives up on the OS), so the preferences
         // were never kept: the AI agents the user adds, the units, the permissions mode all went
@@ -584,6 +673,12 @@ fn android_main(app: AndroidApp) {
         persistence_path: files.as_ref().map(|d| d.join("app.ron")),
         ..Default::default()
     };
+    // The device request the desktop and web apps make: egui-wgpu's limits lowered to what the
+    // GPU offers (a Mali is below some of them), and float depth with stencil where it has it.
+    if let eframe::egui_wgpu::WgpuSetup::CreateNew(setup) = &mut options.wgpu_options.wgpu_setup {
+        let base = setup.device_descriptor.clone();
+        setup.device_descriptor = std::sync::Arc::new(move |adapter| solidcraft_viewport_gpu::window_device_request(adapter, base(adapter)));
+    }
     let result = eframe::run_native(
         "SolidCraft",
         options,
@@ -616,8 +711,6 @@ fn android_main(app: AndroidApp) {
             if let Some(rs) = &cc.wgpu_render_state {
                 log::info!("graphics: {:?}", rs.adapter.get_info().backend);
                 solidcraft_ui_egui::gpu::watch_window(rs, 1);
-                let drawn = app_ui.set_wgpu_split(rs, DEPTH_BITS, STENCIL_BITS, MSAA as u32);
-                log::info!("3D view: MSAA {drawn}x");
                 solidcraft_ui_egui::gpu::install_picture_renderer(rs);
             } else {
                 log::error!("no wgpu render state: the 3D viewport cannot be painted");
@@ -629,6 +722,19 @@ fn android_main(app: AndroidApp) {
                 app_ui = app_ui.with_control(rx);
                 log::info!("control server listening on 127.0.0.1:{port}");
             }
+            // The view's shaders compile on a worker (slow on a tablet GPU), so the window shows
+            // at once; the view says it is being prepared until they are in use.
+            let render_state = cc.wgpu_render_state.clone();
+            let gpu_job = render_state.as_ref().and_then(|rs| {
+                app_ui.viewport.gpu_preparing = true;
+                let rs = rs.clone();
+                let gpu_meshing = !app_ui.cpu_meshing;
+                solidcraft_ui_egui::starting::Worker::spawn("viewport pipelines", cc.egui_ctx.clone(), move || {
+                    SolveApp::build_wgpu_split(&rs, DEPTH_BITS, STENCIL_BITS, u32::from(MSAA), gpu_meshing)
+                })
+                .map_err(|e| log::error!("viewport pipelines: no thread ({e})"))
+                .ok()
+            });
             Ok(Box::new(Shell {
                 off_hand: Default::default(),
                 pen_transaction: tablet_input::Transaction::default(),
@@ -646,6 +752,9 @@ fn android_main(app: AndroidApp) {
                 keyboard_wanted: false,
                 keyboard_owner: None,
                 pen_down: false,
+                gpu_job,
+                render_state,
+                failed: None,
             }))
         }),
     );

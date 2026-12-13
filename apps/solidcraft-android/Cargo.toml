@@ -9,9 +9,21 @@ publish = false
 [lib]
 crate-type = ["cdylib"]
 
+[features]
+# The same kernel and options the web app ships (apps/solidcraft-web).
+default = ["usage-stats", "mesh-convert", "cadir", "solidcore"]
+solidcore = ["solidcraft-engine/solidcore", "solidcraft-engine-app/solidcore", "solidcraft-ui-egui/solidcore"]
+usage-stats = ["solidcraft-ui-egui/usage-stats"]
+mesh-convert = ["solidcraft-engine/mesh-convert"]
+cadir = ["solidcraft-engine/cadir"]
+
 [dependencies]
 solidcraft-engine = { workspace = true }
+solidcraft-engine-app = { workspace = true }
+solidcraft-control = { workspace = true }
 solidcraft-ui-egui = { workspace = true }
+# SolidCraft's look (icons, glyphs, built-in themes), installed at startup.
+solidcraft-look = { workspace = true }
 egui = { workspace = true }
 log = { workspace = true }
 winit = { version = "0.30", default-features = false, features = ["android-native-activity"] }

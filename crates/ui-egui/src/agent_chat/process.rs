@@ -265,7 +265,7 @@ impl AgentProcess {
     /// panel talks to it exactly as it would to `solidcraft-cli mcp`. `wake` is called whenever a
     /// line arrives.
     pub fn in_process(
-        serve: impl FnOnce(&mut dyn BufRead, &mut dyn Write) + Send + 'static,
+        serve: impl FnOnce(&mut (dyn BufRead + Send), &mut (dyn Write + Send)) + Send + 'static,
         wake: impl Fn() + Send + Sync + 'static,
     ) -> Result<AgentProcess, String> {
         let (input, input_w) = std::io::pipe().map_err(|e| format!("pipe: {e}"))?;

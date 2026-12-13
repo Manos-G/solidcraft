@@ -989,7 +989,7 @@ impl ApiBackend {
             (None, Some(tx)) => {
                 let repaint = wake.clone();
                 Some(AgentProcess::in_process(
-                    move |input: &mut dyn std::io::BufRead, output: &mut dyn std::io::Write| {
+                    move |input: &mut (dyn std::io::BufRead + Send), output: &mut (dyn std::io::Write + Send)| {
                         let scope = solidcraft_mcp::agent_scope(Vec::new());
                         let mut server = solidcraft_mcp::Server::new(Box::new(AppTools { tx })).with_path_scope(Some(scope));
                         if let Err(e) = server.serve(input, output) {

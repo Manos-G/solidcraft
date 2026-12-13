@@ -171,7 +171,7 @@ impl Keypad {
         );
         self.drawn_position = position;
         egui::Window::new("Value input")
-            .id(egui::Id::new("android_value_keypad"))
+            .id(egui::Id::unique("android_value_keypad"))
             .fixed_pos(position)
             .resizable(false)
             .collapsible(false)
@@ -244,7 +244,7 @@ mod tests {
         let ctx = egui::Context::default();
         let mut pad = Keypad::default();
         let mut value = "12".to_owned();
-        let field = egui::Id::new("dimension");
+        let field = egui::Id::unique("dimension");
         let frame = |pad: &mut Keypad, value: &mut String, events: Vec<egui::Event>, focus: bool| {
             let mut raw = egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(900.0, 900.0))),
@@ -324,7 +324,7 @@ mod tests {
         let ctx = egui::Context::default();
         let mut pad = Keypad::default();
         let mut value = String::new();
-        let field = egui::Id::new("dimension");
+        let field = egui::Id::unique("dimension");
         let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
             ui.add(egui::TextEdit::singleline(&mut value).id(field)).request_focus();
         });
@@ -351,7 +351,7 @@ mod tests {
     fn popup_keeps_focus_through_digits_backspace_and_confirm() {
         let ctx = egui::Context::default();
         let mut pad = Keypad::default();
-        let id = egui::Id::new("inline-value");
+        let id = egui::Id::unique("inline-value");
         let mut text = String::new();
         let mut closed = false;
         let mut committed = false;

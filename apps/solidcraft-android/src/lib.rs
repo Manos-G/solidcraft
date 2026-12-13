@@ -45,7 +45,7 @@ fn input_config(app: &AndroidApp) -> [i32; 3] {
     .unwrap_or([8, 500, 300])
 }
 
-const ANDROID_SHELL_MARKER: &str = "SOLIDCRAFT_ANDROID_SHELL_V6_IME_SNAPSHOT";
+const ANDROID_SHELL_MARKER: &str = "SOLIDCRAFT_ANDROID_SHELL_V7_UPSTREAM_0_63";
 
 /// Depth/stencil the egui pass allocates; the viewport callback is built for the same formats.
 const DEPTH_BITS: u8 = 24;
@@ -111,7 +111,7 @@ fn services(bridge: saf::Bridge, state: Arc<SafState>, files: Option<std::path::
     let save_bridge = bridge.clone_ref();
     let save_state = Arc::clone(&state);
     let mut services = Services {
-        pick_open: Some(Box::new(move |_exts: &[&str]| {
+        pick_open: Some(Box::new(move |_filters: &[solidcraft_ui_egui::OpenFilter]| {
             let paths = saf_open_paths(&open_bridge, &open_state);
             Box::pin(async move { paths.into_iter().next() })
         })),
@@ -280,6 +280,8 @@ struct Shell {
     /// The widget that had the keyboard last frame. Moving to another field starts the IME's buffer
     /// from scratch, so the bridge must forget what the old field already received.
     keyboard_owner: Option<egui::Id>,
+    /// A pen tip is on the glass (between its press and its release).
+    pen_down: bool,
 }
 
 impl eframe::App for Shell {
@@ -467,7 +469,28 @@ impl eframe::App for Shell {
             }
         }
         self.ime.poll(raw);
-        self.solve.raw_input_hook(raw);
+        // Upstream's pen handling (a pen tap toggles, a double tap takes the whole body, Pencil
+        // mode) reads where the platform saw a pen tip go down and lift. Here the pen arrives as
+        // the primary pointer, and winit's cad module says when that pointer is a stylus.
+        let pen = tablet_input::pen();
+        let mut taps = solidcraft_ui_egui::pencil::PlatformTaps { lost: !raw.focused, ..Default::default() };
+        if pen {
+            for event in &raw.events {
+                if let egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, .. } = event {
+                    if *pressed {
+                        taps.pen_press = Some(*pos);
+                        self.pen_down = true;
+                    } else {
+                        taps.pen_release = Some(*pos);
+                        self.pen_down = false;
+                    }
+                }
+            }
+        } else {
+            self.pen_down = false;
+        }
+        taps.pen_down = self.pen_down;
+        self.solve.raw_input_hook_with_taps(ctx, raw, taps);
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
@@ -485,7 +508,7 @@ impl eframe::App for Shell {
         };
         cad::controls(regions.into_iter().map(|(id, r)| (id, [r.min.x * scale, r.min.y * scale, r.max.x * scale, r.max.y * scale])).collect());
         if cfg!(debug_assertions) {
-            egui::Area::new(egui::Id::new("android-input-trace")).anchor(egui::Align2::RIGHT_BOTTOM, [-8.0, -8.0]).interactable(false).show(
+            egui::Area::new(egui::Id::unique("android-input-trace")).anchor(egui::Align2::RIGHT_BOTTOM, [-8.0, -8.0]).interactable(false).show(
                 ui.ctx(),
                 |ui| {
                     ui.label(&self.input_trace);
@@ -527,6 +550,15 @@ fn android_main(app: AndroidApp) {
     let cad_config = input_config(&app);
     android_logger::init_once(android_logger::Config::default().with_max_level(log::LevelFilter::Debug).with_tag("SolidCraft"));
     log::info!("{ANDROID_SHELL_MARKER}");
+    // The start-up the web app does (apps/solidcraft-web): the command families in crates of their
+    // own, the kernel's fix set, then the UI's tables, before the first command lookup.
+    solidcraft_engine_app::install();
+    solidcraft_engine::kernel::start();
+    solidcraft_engine::kernel::rigor::follow_designs();
+    solidcraft_ui_egui::i18n::install();
+    solidcraft_look::install_tables();
+    solidcraft_ui_egui::workspace::install_tabs();
+    solidcraft_ui_egui::navigation_slots::install();
     system_fonts::install_font_env(&app);
     let bridge = saf::Bridge::new(&app);
     let files = bridge.files_dir().ok();
@@ -563,6 +595,7 @@ fn android_main(app: AndroidApp) {
                 hit_ctx.layer_id_at(pos).is_none_or(|layer| layer.order == egui::Order::Background)
             }));
             solidcraft_engine::crash::phase("app setup");
+            solidcraft_ui_egui::install_logic_input_guard(&cc.egui_ctx);
             solidcraft_ui_egui::fonts::setup_fonts(&cc.egui_ctx);
             let mut app_ui = SolveApp::new(Session::default(), services(shell_bridge.clone_ref(), Arc::clone(&shell_state), shell_files.clone()));
             // The preferences the last run saved (agents, units, permissions…): without this the
@@ -581,8 +614,10 @@ fn android_main(app: AndroidApp) {
             // state: without this the UI works but the 3D scene (grid, origin planes, bodies) is
             // never painted and nothing can be selected.
             if let Some(rs) = &cc.wgpu_render_state {
-                log::info!("graphics: {:?}, MSAA {}x", rs.adapter.get_info().backend, rs.msaa_samples);
-                app_ui.set_wgpu(rs, DEPTH_BITS, STENCIL_BITS, rs.msaa_samples);
+                log::info!("graphics: {:?}", rs.adapter.get_info().backend);
+                solidcraft_ui_egui::gpu::watch_window(rs, 1);
+                let drawn = app_ui.set_wgpu_split(rs, DEPTH_BITS, STENCIL_BITS, MSAA as u32);
+                log::info!("3D view: MSAA {drawn}x");
                 solidcraft_ui_egui::gpu::install_picture_renderer(rs);
             } else {
                 log::error!("no wgpu render state: the 3D viewport cannot be painted");
@@ -610,6 +645,7 @@ fn android_main(app: AndroidApp) {
                 modifiers: Modifiers::default(),
                 keyboard_wanted: false,
                 keyboard_owner: None,
+                pen_down: false,
             }))
         }),
     );

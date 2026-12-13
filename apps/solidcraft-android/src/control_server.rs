@@ -9,8 +9,8 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use solidcraft_engine::MAX_LINE;
+use solidcraft_control::ControlRequest;
 use solidcraft_engine::control_auth;
-use solidcraft_ui_egui::ControlRequest;
 
 /// Connections served at once, so a flood must not be able to spawn threads without end.
 const MAX_CONNECTIONS: usize = 16;
@@ -41,7 +41,7 @@ pub fn remove_token_file() {
 pub fn start(port: u16, ctx: egui::Context) -> Receiver<ControlRequest> {
     let (tx, rx) = channel::<ControlRequest>();
     // Every connection must show the token before anything runs (docs/control-protocol.md).
-    match control_auth::env_token().or_else(new_token) {
+    match control_auth::APP.env_token().or_else(new_token) {
         Some(token) => {
             listen(port, token, tx, ctx, false);
         }
@@ -73,8 +73,8 @@ fn listen(port: u16, token: String, tx: Sender<ControlRequest>, ctx: egui::Conte
         }
     };
     let port = listener.local_addr().map(|a| a.port()).unwrap_or(port);
-    match control_auth::token_path(port) {
-        Some(path) => match control_auth::write_token_file(&path, &token) {
+    match control_auth::APP.token_path(port) {
+        Some(path) => match control_auth::APP.write_token_file(&path, &token) {
             Ok(()) => {
                 log::error!("solidcraft: control server listening on 127.0.0.1:{port} (token in {})", path.display());
                 if let Ok(mut files) = TOKEN_FILES.lock() {
@@ -208,7 +208,7 @@ fn serve_with(stream: TcpStream, token: &str, tx: Sender<ControlRequest>, ctx: e
                 // The first request must carry the token; later ones on the same connection may.
                 if !authenticated {
                     match msg.get("token").and_then(Value::as_str) {
-                        Some(t) if control_auth::tokens_match(t, token) => authenticated = true,
+                        Some(t) if solidcraft_control::auth::tokens_match(t, token) => authenticated = true,
                         _ => {
                             refuse(&mut out, &mut reader);
                             break;

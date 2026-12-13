@@ -298,7 +298,7 @@ impl Dock {
         let mut regions = Vec::new();
         let screen = ctx.content_rect();
         if self.hidden {
-            let out = egui::Area::new(egui::Id::new("tablet_restore"))
+            let out = egui::Area::new(egui::Id::unique("tablet_restore"))
                 .fixed_pos(egui::pos2(screen.left(), screen.center().y))
                 .order(egui::Order::Foreground)
                 .show(ctx, |ui| {
@@ -322,7 +322,7 @@ impl Dock {
         );
         self.panel_origin = [p.x, p.y];
         let mut clicked = Vec::new();
-        let out = egui::Area::new(egui::Id::new("tablet_semantic_dock")).fixed_pos(p).order(egui::Order::Foreground).show(ctx, |ui| {
+        let out = egui::Area::new(egui::Id::unique("tablet_semantic_dock")).fixed_pos(p).order(egui::Order::Foreground).show(ctx, |ui| {
             egui::Frame::popup(ui.style()).show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 2.0;
@@ -359,7 +359,7 @@ impl Dock {
         regions.push((253, out.response.rect));
         let extra_x = (out.response.rect.right() + 6.0).min((screen.right() - 110.0).max(screen.left()));
         if self.quick_open {
-            egui::Area::new(egui::Id::new("tablet_quick_panel")).fixed_pos(egui::pos2(extra_x, p.y)).order(egui::Order::Foreground).show(ctx, |ui| {
+            egui::Area::new(egui::Id::unique("tablet_quick_panel")).fixed_pos(egui::pos2(extra_x, p.y)).order(egui::Order::Foreground).show(ctx, |ui| {
                 egui::Frame::popup(ui.style()).show(ui, |ui| {
                     for (i, shortcut) in self.shortcuts.iter().enumerate() {
                         let label = if shortcut.is_empty() { format!("Slot {}", i + 1) } else { shortcut.clone() };
@@ -379,7 +379,7 @@ impl Dock {
         }
         if selecting_box {
             // Keep filters available beyond the pen cursor, without stealing its capture.
-            egui::Area::new(egui::Id::new("tablet_box_filters"))
+            egui::Area::new(egui::Id::unique("tablet_box_filters"))
                 .fixed_pos(egui::pos2(if self.quick_open { (extra_x + 104.0).min(screen.right() - 100.0) } else { extra_x }, p.y))
                 .order(egui::Order::Foreground)
                 .show(ctx, |ui| {

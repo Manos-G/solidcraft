@@ -318,6 +318,9 @@ fn guarded(failed: &mut Option<String>, f: impl FnOnce()) {
 }
 
 fn error_screen(ui: &mut egui::Ui, message: &str) {
+    cad::controls(Vec::new());
+    cad::exclude(Vec::new());
+    cad::viewport(None);
     egui::CentralPanel::default().show_inside(ui, |ui| {
         ui.heading("SolidCraft stopped because of an error");
         ui.label("Please send this text (or a screenshot of it) to whoever built this APK.");
@@ -370,7 +373,9 @@ impl eframe::App for Shell {
 
 impl Shell {
     fn logic_inner(&mut self, ctx: &egui::Context) {
-        if let Some(contact) = cad::last_contact() {
+        if cfg!(debug_assertions)
+            && let Some(contact) = cad::last_contact()
+        {
             self.input_trace = format!(
                 "{:?} {}:{} {:?} pressure={:.2} buttons={} time={} {}",
                 contact.source,
@@ -386,9 +391,13 @@ impl Shell {
         let mut queued = Vec::new();
         self.gestures.tap_slop = self.input_config[0] as f32;
         for contact in winit::platform::android::cad::drain() {
-            self.input_trace = format!("{:?} {}:{} {:?} Viewport", contact.source, contact.device, contact.id, contact.phase);
+            if cfg!(debug_assertions) {
+                self.input_trace = format!("{:?} {}:{} {:?} Viewport", contact.source, contact.device, contact.id, contact.phase);
+            }
             if let Some((delta, pan, zoom)) = self.gestures.event(contact) {
-                self.input_trace.push_str(&format!(" {} delta={delta:?} zoom={zoom:.3}", if pan { "FingerPanZoom" } else { "FingerOrbit" }));
+                if cfg!(debug_assertions) {
+                    self.input_trace.push_str(&format!(" {} delta={delta:?} zoom={zoom:.3}", if pan { "FingerPanZoom" } else { "FingerOrbit" }));
+                }
                 queued.push((delta, pan, zoom));
             }
         }
@@ -400,7 +409,6 @@ impl Shell {
         if self.gestures.take_three_tap() {
             solidcraft_ui_egui::navigation::tablet_middle_double_click(&mut self.solve);
         }
-        self.input_trace.push_str(&format!(" contacts={}", self.gestures.contact_count()));
         self.poll_gpu();
         self.solve.logic(ctx);
         saf_poll(&self.bridge, &self.state);
@@ -479,6 +487,7 @@ impl Shell {
             filter: self.dock.filter,
         });
         if tablet_input::pen()
+            && !self.solve.home.open
             && raw.events.iter().any(|e| {
                 matches!(e, egui::Event::PointerButton { pos, pressed: true, button: egui::PointerButton::Primary, .. }
             if self.solve.viewport.rect.is_some_and(|r| r.contains(*pos)))
@@ -586,7 +595,11 @@ impl Shell {
             self.pen_transaction.complete(&mut self.solve);
         }
         let scale = ui.ctx().pixels_per_point();
-        let regions = if self.solve.viewport.rect.is_some() {
+        // When Home is open it draws into CentralPanel without updating `viewport.rect`, leaving
+        // the prior 3D viewport rect stale. Release viewport capture and hide the dock while Home
+        // is visible so finger taps on New Design / Recent / Samples reach egui.
+        let active_viewport = if self.solve.home.open { None } else { self.solve.viewport.rect };
+        let regions = if active_viewport.is_some() {
             self.dock.show(ui.ctx(), self.solve.session.active_sketch.is_some(), self.solve.dialog.is_some(), self.solve.viewport.boxsel.is_some())
         } else {
             Vec::new()
@@ -596,11 +609,10 @@ impl Shell {
             egui::Area::new(egui::Id::unique("android-input-trace")).anchor(egui::Align2::RIGHT_BOTTOM, [-8.0, -8.0]).interactable(false).show(
                 ui.ctx(),
                 |ui| {
-                    ui.label(&self.input_trace);
+                    ui.label(format!("{} contacts={}", self.input_trace, self.gestures.contact_count()));
                 },
             );
         }
-        let scale = ui.ctx().pixels_per_point();
         cad::exclude(
             solidcraft_ui_egui::navigation::tablet_exclusions(&self.solve)
                 .into_iter()
@@ -608,7 +620,7 @@ impl Shell {
                 .collect(),
         );
         winit::platform::android::cad::viewport(
-            self.solve.viewport.rect.map(|r| [r.min.x * scale, r.min.y * scale, r.max.x * scale, r.max.y * scale]),
+            active_viewport.map(|r| [r.min.x * scale, r.min.y * scale, r.max.x * scale, r.max.y * scale]),
         );
     }
 

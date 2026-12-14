@@ -15,6 +15,8 @@ mod finger_gestures;
 mod ime_bridge;
 mod keypad;
 mod saf_bridge;
+#[cfg(target_os = "android")]
+mod tls_keys;
 
 use saf_bridge::saf;
 mod control_server;
